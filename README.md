@@ -40,3 +40,7 @@ The default model is `gemini-flash-lite-latest`. It read all the test receipts c
 - `sw.js`: offline cache
 
 Run the maths tests with `node tests/split.test.mjs`.
+
+## Claude Code skill
+
+`.claude/skills/ui-ux-pro-max/` is the [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) design skill (MIT, by NextLevelBuilder), copied from commit 6232af2 without its developer tests. Claude Code loads it automatically in sessions on this repo.
