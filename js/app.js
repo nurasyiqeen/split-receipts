@@ -3,7 +3,7 @@ import { scanWithFallback, checkReceipt, DEFAULT_MODEL } from './scan.js';
 import * as S from './split.js';
 
 const ME = 'me';
-const VERSION = '1.7.2';
+const VERSION = '1.8.0';
 const PERSON_COLORS = ['#ec5f93', '#7c5ce0', '#2f9fd8', '#f59a3c', '#22a699', '#d6457a', '#5b6fd6', '#f2705a', '#4fae5a', '#a855c7', '#1fb3c4', '#d19a1a'];
 const ACCENTS = ['#0f9d76', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#475569'];
 // Lively style: accent + a second colour for gradients.
@@ -13,6 +13,7 @@ const ACCENT_TONES = [
   ['Teal', '#0f766e', '#2dd4bf'], ['Emerald', '#047857', '#34d399'], ['Blue', '#1d4ed8', '#60a5fa'],
   ['Violet', '#6d28d9', '#a78bfa'], ['Rose', '#be123c', '#fb7185'], ['Orange', '#b4390a', '#fb923c'], ['Slate', '#334155', '#94a3b8'],
 ];
+const BACKGROUNDS = [['confetti', 'Confetti'], ['dots', 'Dots'], ['waves', 'Waves'], ['receipt', 'Receipt'], ['glow', 'Glow'], ['none', 'None']];
 const toneOf = hex => ACCENT_TONES.find(t => t[1] === hex) || ACCENT_TONES[0];
 // Older accent choices map to the closest new tone.
 const OLD_ACCENTS = { '#0f9d76': '#0f766e', '#0891b2': '#0f766e', '#0ea5a0': '#0f766e', '#2563eb': '#1d4ed8', '#4f7cf5': '#1d4ed8',
@@ -32,7 +33,7 @@ const MODELS = [
   ['gemini-flash-latest', 'Gemini Flash (smarter, lower free limit)'],
   ['gemini-3.5-flash', 'Gemini 3.5 Flash'],
 ];
-const DEFAULT_SETTINGS = { apiKey: '', model: DEFAULT_MODEL, myName: '', currency: 'MYR', countryCode: '60', theme: 'auto', pattern: true, accent: '#0f766e' };
+const DEFAULT_SETTINGS = { apiKey: '', model: DEFAULT_MODEL, myName: '', currency: 'MYR', countryCode: '60', theme: 'auto', background: 'confetti', accent: '#0f766e' };
 
 const state = { people: [], groups: [], receipts: [], payments: [], settings: { ...DEFAULT_SETTINGS }, draft: null, draftPhoto: null, scanning: null, scanError: null, pendingGroup: '' };
 
@@ -154,7 +155,7 @@ function applyTheme() {
   const { theme, accent } = state.settings;
   const root = document.documentElement;
   if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
-  root.dataset.pattern = state.settings.pattern === false ? 'off' : 'on';
+  root.dataset.bg = state.settings.background || (state.settings.pattern === false ? 'none' : 'confetti');
   const [, light, dark] = toneOf(accent);
   root.style.setProperty('--accent-l', light);
   root.style.setProperty('--accent-d', dark);
@@ -1388,7 +1389,9 @@ function settingsPage(section) {
       <div class="small muted" style="font-weight:600">Accent colour · <span style="color:var(--ink)">${toneOf(s.accent)[0]}</span></div>
       <div class="swatches">${ACCENT_TONES.map(([n, l, dk]) => `<button class="swatch ${l === s.accent ? 'on' : ''}" style="background:linear-gradient(135deg, ${l} 50%, ${dk} 50%)" data-act="accent" data-v="${l}" aria-label="${n}" aria-pressed="${l === s.accent}" title="${n}"></button>`).join('')}</div>
       <p class="small muted" style="margin:0">Each swatch shows its light-mode and dark-mode tone.</p>
-      <label class="row small" style="min-height:44px"><input type="checkbox" data-act="pattern" ${s.pattern !== false ? 'checked' : ''} style="width:20px;height:20px;min-height:0"> Subtle background pattern</label>
+      <div class="small muted" style="font-weight:600">Background</div>
+      <div class="bgpick" role="radiogroup" aria-label="Background">${BACKGROUNDS.map(([k, n]) => { const cur = s.background || (s.pattern === false ? 'none' : 'confetti');
+        return `<button class="bgopt ${cur === k ? 'on' : ''}" role="radio" aria-checked="${cur === k}" data-act="background" data-v="${k}"><span class="pv ${k}" style="--pm:var(--m-${k});--ps:var(--s-${k})"></span><span class="lbl">${n}</span></button>`; }).join('')}</div>
     </div>
 ` },
     data: { title: 'Backup & export', html: `    <div class="card stack">
@@ -1590,7 +1593,7 @@ const actions = {
     el.disabled = false; el.textContent = 'Test';
   },
   'theme': async el => { state.settings.theme = el.dataset.v; await saveSettings(); applyTheme(); rerender(); },
-  'pattern': async el => { state.settings.pattern = !(state.settings.pattern !== false); await saveSettings(); applyTheme(); rerender(); },
+  'background': async el => { state.settings.background = el.dataset.v; await saveSettings(); applyTheme(); rerender(); },
   'accent': async el => { state.settings.accent = el.dataset.v; await saveSettings(); applyTheme(); rerender(); },
   'export-csv': el => exportCSV(el.dataset.kind),
   'backup': () => backup($('#withPhotos') ? $('#withPhotos').checked : true),

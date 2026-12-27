@@ -81,14 +81,43 @@ a { color: var(--accent-text); text-decoration: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 
-/* subtle geometric pattern behind the content (Settings > Appearance) */
+/* ---------- backgrounds (Settings > Appearance), all tinted with the accent ---------- */
+:root {
+  --m-confetti: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240' fill='%23000'%3E%3Cpath stroke='%23000' stroke-width='1.8' stroke-linecap='round' fill='none' d='M29 40H39M34 35V45M168 150H176M172 146V154M92.5 214H99.5M96 210.5V217.5M115.9 36.9L124.1 31.1M54.6 147.1L61.4 152.9M208.2 97.4L215.8 94.6'/%3E%3Ccircle cx='196' cy='30' r='2.2'/%3E%3Ccircle cx='20' cy='112' r='1.8'/%3E%3Ccircle cx='140' cy='96' r='1.6'/%3E%3Ccircle cx='150' cy='232' r='2'/%3E%3Ccircle cx='226' cy='206' r='1.8'/%3E%3Ccircle stroke='%23000' stroke-width='1.8' fill='none' cx='206' cy='178' r='4'/%3E%3Ccircle stroke='%23000' stroke-width='1.8' fill='none' cx='40' cy='216' r='3.2'/%3E%3C/svg%3E"); --s-confetti: 210px 210px;
+  --m-dots: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='1.5' fill='%23000'/%3E%3C/svg%3E"); --s-dots: 24px 24px;
+  --m-waves: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='72' viewBox='0 0 240 72'%3E%3Cpath stroke='%23000' fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M0 18 Q30 6 60 18 T120 18 T180 18 T240 18'/%3E%3Cpath stroke='%23000' fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M0 54 Q30 42 60 54 T120 54 T180 54 T240 54'/%3E%3C/svg%3E"); --s-waves: 240px 72px;
+  --m-receipt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cpath stroke='%23000' fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.4' d='M0 22 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5 '/%3E%3Cpath stroke='%23000' fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.4' stroke-dasharray='2 7' d='M8 64 H112'/%3E%3Cpath stroke='%23000' fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.4' stroke-dasharray='2 7' d='M8 92 H70'/%3E%3C/svg%3E"); --s-receipt: 120px 120px;
+  --bg-mask: var(--m-confetti); --bg-size: var(--s-confetti); --bg-op: 1;
+}
+:root[data-bg="dots"] { --bg-mask: var(--m-dots); --bg-size: var(--s-dots); --bg-op: 1.5; }
+:root[data-bg="waves"] { --bg-mask: var(--m-waves); --bg-size: var(--s-waves); --bg-op: .9; }
+:root[data-bg="receipt"] { --bg-mask: var(--m-receipt); --bg-size: var(--s-receipt); --bg-op: 1; }
 body::after {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: var(--accent); opacity: var(--pattern-opacity);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240' fill='%23000'%3E%3Cpath stroke='%23000' stroke-width='1.8' stroke-linecap='round' fill='none' d='M29 40H39M34 35V45M168 150H176M172 146V154M92.5 214H99.5M96 210.5V217.5M115.9 36.9L124.1 31.1M54.6 147.1L61.4 152.9M208.2 97.4L215.8 94.6'/%3E%3Ccircle cx='196' cy='30' r='2.2'/%3E%3Ccircle cx='20' cy='112' r='1.8'/%3E%3Ccircle cx='140' cy='96' r='1.6'/%3E%3Ccircle cx='150' cy='232' r='2'/%3E%3Ccircle cx='226' cy='206' r='1.8'/%3E%3Ccircle stroke='%23000' stroke-width='1.8' fill='none' cx='206' cy='178' r='4'/%3E%3Ccircle stroke='%23000' stroke-width='1.8' fill='none' cx='40' cy='216' r='3.2'/%3E%3C/svg%3E") 0 0 / 210px 210px repeat;
-          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240' fill='%23000'%3E%3Cpath stroke='%23000' stroke-width='1.8' stroke-linecap='round' fill='none' d='M29 40H39M34 35V45M168 150H176M172 146V154M92.5 214H99.5M96 210.5V217.5M115.9 36.9L124.1 31.1M54.6 147.1L61.4 152.9M208.2 97.4L215.8 94.6'/%3E%3Ccircle cx='196' cy='30' r='2.2'/%3E%3Ccircle cx='20' cy='112' r='1.8'/%3E%3Ccircle cx='140' cy='96' r='1.6'/%3E%3Ccircle cx='150' cy='232' r='2'/%3E%3Ccircle cx='226' cy='206' r='1.8'/%3E%3Ccircle stroke='%23000' stroke-width='1.8' fill='none' cx='206' cy='178' r='4'/%3E%3Ccircle stroke='%23000' stroke-width='1.8' fill='none' cx='40' cy='216' r='3.2'/%3E%3C/svg%3E") 0 0 / 210px 210px repeat;
+  background: var(--accent); opacity: calc(var(--pattern-opacity) * var(--bg-op));
+  -webkit-mask: var(--bg-mask) 0 0 / var(--bg-size) repeat;
+          mask: var(--bg-mask) 0 0 / var(--bg-size) repeat;
 }
-:root[data-pattern="off"] body::after { display: none; }
+:root[data-bg="glow"] body::after, :root[data-bg="none"] body::after { display: none; }
+/* glow: a soft wash of the accent in two corners, no pattern */
+:root[data-bg="glow"] body::before {
+  content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  background:
+    radial-gradient(560px 420px at 105% -60px, color-mix(in srgb, var(--accent) 26%, transparent), transparent 70%),
+    radial-gradient(520px 420px at -80px 105%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%);
+}
+/* previews in Settings */
+.bgpick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bgopt { border: 1.5px solid var(--line); border-radius: 14px; background: var(--bg); padding: 0; min-height: 44px; overflow: hidden; color: var(--ink-2); font-size: 13px; font-weight: 600; text-align: center; }
+.bgopt.on { border-color: var(--accent); color: var(--ink); box-shadow: 0 0 0 1px var(--accent); }
+.bgopt .pv { display: block; height: 54px; position: relative; border-bottom: 1px solid var(--line); }
+.bgopt .pv::after { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: calc(var(--pattern-opacity) * 2.4);
+  -webkit-mask: var(--pm) 0 0 / var(--ps) repeat; mask: var(--pm) 0 0 / var(--ps) repeat; }
+.bgopt .pv.glow::after { opacity: 1; -webkit-mask: none; mask: none;
+  background: radial-gradient(90px 60px at 100% 0, color-mix(in srgb, var(--accent) 35%, transparent), transparent 70%), radial-gradient(80px 60px at 0 100%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%); }
+.bgopt .pv.none::after { display: none; }
+.bgopt .lbl { display: block; padding: 6px 4px; }
+
 
 /* ---------- header ---------- */
 header.top {
