@@ -3,7 +3,7 @@ import { scanWithFallback, checkReceipt, DEFAULT_MODEL } from './scan.js';
 import * as S from './split.js';
 
 const ME = 'me';
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const PERSON_COLORS = ['#ec5f93', '#7c5ce0', '#2f9fd8', '#f59a3c', '#22a699', '#d6457a', '#5b6fd6', '#f2705a', '#4fae5a', '#a855c7', '#1fb3c4', '#d19a1a'];
 const ACCENTS = ['#0f9d76', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#475569'];
 // Lively style: accent + a second colour for gradients.
@@ -95,6 +95,10 @@ async function load() {
   if (!ACCENT_TONES.some(t => t[1] === state.settings.accent)) { state.settings.accent = OLD_ACCENTS[state.settings.accent] || DEFAULT_SETTINGS.accent; if (settings) await saveSettings(); }
   if (draft) state.draftPhoto = await db.get('photos', 'draft') || null;
   state.hasQr = (await db.keys('photos')).includes('payqr');
+  if (!state.settings.groupsSynced) {
+    for (const g of state.groups) await syncGroupMembers(g.id, state.receipts.filter(r => r.groupId === g.id).flatMap(r => r.participants));
+    state.settings.groupsSynced = true; if (settings) await saveSettings();
+  }
   if (!state.people.find(p => p.id === ME)) {
     const me = { id: ME, name: 'Me', color: '#475569' };
     state.people.push(me);
@@ -102,6 +106,14 @@ async function load() {
   }
 }
 const saveSettings = () => db.put('kv', state.settings, 'settings');
+// Keep a group's members in step with its receipts: everyone on a receipt in the group is a member.
+// (Removing someone by editing the group still works; they're only re-added if a new receipt includes them.)
+async function syncGroupMembers(gid, people) {
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  const missing = [...new Set(people)].filter(pid => !g.members.includes(pid) && state.people.some(p => p.id === pid));
+  if (missing.length) await putRecord('groups', { ...g, members: [...g.members, ...missing] });
+}
 function noteChange() {
   state.settings.changes = (state.settings.changes || 0) + 1;
   saveSettings();
@@ -669,6 +681,7 @@ async function saveReceipt() {
   rec.merchant = rec.merchant.trim() || 'Receipt';
   if (isNew && state.draftPhoto && rec.hasPhoto) await db.put('photos', state.draftPhoto, rec.id);
   await putRecord('receipts', rec);
+  if (rec.groupId) await syncGroupMembers(rec.groupId, rec.participants);
   await clearDraft();
   toast('Saved');
   backTo(`#/r/${rec.id}`);
@@ -927,6 +940,7 @@ function groupPage(id) {
 async function setReceiptGroup(rid, gid) {
   const r = state.receipts.find(x => x.id === rid);
   await putRecord('receipts', { ...r, groupId: gid });
+  if (gid) await syncGroupMembers(gid, r.participants);
   const g = state.groups.find(x => x.id === gid);
   toast(g ? `Added to ${g.name}` : 'Removed from group');
   rerender();
@@ -948,7 +962,7 @@ function addExistingSheet(gid) {
       const other = state.groups.find(x => x.id === r.groupId);
       return `<li data-r="${r.id}" style="cursor:pointer"><input type="checkbox" style="width:22px;height:22px;min-height:0;flex:none;accent-color:var(--accent)" tabindex="-1"><div class="grow"><div class="ellipsis">${esc(r.merchant)}</div><div class="small muted">${fmtDate(r.date)} · ${r.participants.map(pname).map(esc).join(', ')}${other ? ` · <span class="bad">moves from ${esc(other.name)}</span>` : ''}</div></div><div class="amt num small">${fmt(S.receiptTotal(r), r.currency)}</div></li>`;
     }).join('')}</div>
-    <label class="row small" style="margin-top:12px"><input type="checkbox" id="addm" checked style="width:auto;min-height:0;accent-color:var(--accent)"> Also add the people on these receipts to the group</label>
+    <p class="small muted" style="margin:12px 0 0">People on these receipts are added to the group too.</p>
     <button class="btn primary block" style="margin-top:12px" id="ax" disabled>Add receipts</button>`);
   const btn = dlg.querySelector('#ax');
   dlg.querySelectorAll('[data-r]').forEach(li => li.onclick = () => {
@@ -961,7 +975,7 @@ function addExistingSheet(gid) {
     for (const id of sel) {
       const r = state.receipts.find(x => x.id === id);
       await putRecord('receipts', { ...r, groupId: gid });
-      if (dlg.querySelector('#addm').checked) r.participants.forEach(p => members.add(p));
+      r.participants.forEach(p => members.add(p));
     }
     if (members.size !== g.members.length) await putRecord('groups', { ...g, members: [...members] });
     dlg.close(); toast(`Added ${sel.size} receipt${sel.size > 1 ? 's' : ''}`); rerender();
