@@ -18,7 +18,7 @@ A phone-friendly web app for splitting bills with friends. Snap a receipt, tap w
 - **Assign by person**: pick a friend, then tap everything they had (great for long receipts).
 - **Payment QR**: add your DuitNow/bank QR once; report, statement and share images come with a separate "Scan to pay" image (with the amount when it's for one person).
 - **CSV export** and **full backup / restore** (JSON, optionally with photos), with a reminder on Home when a backup is due (after 10 changes or a month) and one-tap sharing to Google Drive or WhatsApp.
-- Two styles: **Lively** (rose & peach, rounded Nunito font; default) and **Classic**, each in light/dark with accent colours. Works offline and can be installed on the home screen.
+- Clean flat theme (Calistoga + Inter) designed with the UI UX Pro Max skill: light and dark designed together, contrast-checked accent colours (teal, emerald, blue, violet, rose, orange, slate), optional subtle background pattern.
 
 All data stays on your phone (IndexedDB). There is no server and no account.
 

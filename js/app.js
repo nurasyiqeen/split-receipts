@@ -3,12 +3,27 @@ import { scanWithFallback, checkReceipt, DEFAULT_MODEL } from './scan.js';
 import * as S from './split.js';
 
 const ME = 'me';
-const VERSION = '1.5.3';
+const VERSION = '1.6.0';
 const PERSON_COLORS = ['#ec5f93', '#7c5ce0', '#2f9fd8', '#f59a3c', '#22a699', '#d6457a', '#5b6fd6', '#f2705a', '#4fae5a', '#a855c7', '#1fb3c4', '#d19a1a'];
 const ACCENTS = ['#0f9d76', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#475569'];
 // Lively style: accent + a second colour for gradients.
-const LIVELY = { '#e8508a': '#ff9f7a', '#c04a9b': '#f59ac0', '#8b5cf6': '#f472b6', '#f2665e': '#ffb36b', '#0ea5a0': '#a78bfa', '#4f7cf5': '#c084fc' };
-const STYLES = { lively: Object.keys(LIVELY), classic: ACCENTS };
+// Accent colours: light-mode tone (white text on it) and dark-mode tone (dark text on it).
+// Every pair was checked for at least 4.5:1 contrast.
+const ACCENT_TONES = [
+  ['Teal', '#0f766e', '#2dd4bf'], ['Emerald', '#047857', '#34d399'], ['Blue', '#1d4ed8', '#60a5fa'],
+  ['Violet', '#6d28d9', '#a78bfa'], ['Rose', '#be123c', '#fb7185'], ['Orange', '#b4390a', '#fb923c'], ['Slate', '#334155', '#94a3b8'],
+];
+const toneOf = hex => ACCENT_TONES.find(t => t[1] === hex) || ACCENT_TONES[0];
+// Older accent choices map to the closest new tone.
+const OLD_ACCENTS = { '#0f9d76': '#0f766e', '#0891b2': '#0f766e', '#0ea5a0': '#0f766e', '#2563eb': '#1d4ed8', '#4f7cf5': '#1d4ed8',
+  '#7c3aed': '#6d28d9', '#8b5cf6': '#6d28d9', '#db2777': '#be123c', '#e8508a': '#be123c', '#c04a9b': '#be123c', '#f2665e': '#be123c', '#ea580c': '#b4390a', '#475569': '#334155' };
+// Text colour that reads best on a given fill (white or near-black).
+function inkFor(hex) {
+  const c = (hex || '#888').replace('#', '').match(/../g).map(v => { v = parseInt(v, 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const L = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  return 1.05 / (L + 0.05) >= (L + 0.05) / 0.05 ? '#ffffff' : '#0b1220';
+}
+const cvars = pid => { const col = person(pid).color; return `--c:${col};--c-ink:${inkFor(col)}`; };
 const CURRENCIES = ['MYR', 'SGD', 'USD', 'EUR', 'GBP', 'THB', 'IDR', 'JPY', 'KRW', 'CNY', 'AUD', 'HKD', 'TWD'];
 const SYMBOLS = { MYR: 'RM', SGD: 'S$', USD: 'US$', EUR: '€', GBP: '£', THB: '฿', IDR: 'Rp', JPY: '¥', KRW: '₩', CNY: 'CN¥', AUD: 'A$', HKD: 'HK$', TWD: 'NT$' };
 const MODELS = [
@@ -17,7 +32,7 @@ const MODELS = [
   ['gemini-flash-latest', 'Gemini Flash (smarter, lower free limit)'],
   ['gemini-3.5-flash', 'Gemini 3.5 Flash'],
 ];
-const DEFAULT_SETTINGS = { apiKey: '', model: DEFAULT_MODEL, myName: '', currency: 'MYR', countryCode: '60', theme: 'auto', style: 'lively', pattern: true, accent: '#e8508a' };
+const DEFAULT_SETTINGS = { apiKey: '', model: DEFAULT_MODEL, myName: '', currency: 'MYR', countryCode: '60', theme: 'auto', pattern: true, accent: '#0f766e' };
 
 const state = { people: [], groups: [], receipts: [], payments: [], settings: { ...DEFAULT_SETTINGS }, draft: null, draftPhoto: null, scanning: null, scanError: null, pendingGroup: '' };
 
@@ -58,6 +73,7 @@ const ICONS = {
   chev: '<path d="M9 6l6 6-6 6"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1.1"/><circle cx="10.5" cy="7" r="1.1"/><circle cx="15" cy="7.5" r="1.1"/>',
   cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 18z"/><path d="M12 15V10M9.8 12L12 9.8 14.2 12"/>',
+  cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v5M17.5 9.5v5"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.2 4.2-6.5 8-6.5s7 2.3 8 6.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
@@ -75,7 +91,7 @@ async function load() {
     db.all('people'), db.all('groups'), db.all('receipts'), db.all('payments'), db.get('kv', 'settings'), db.get('kv', 'draft'),
   ]);
   Object.assign(state, { people, groups, receipts, payments, settings: { ...DEFAULT_SETTINGS, ...(settings || {}) }, draft: draft || null });
-  if (settings && !settings.style) { state.settings.style = 'lively'; state.settings.accent = DEFAULT_SETTINGS.accent; await saveSettings(); }
+  if (!ACCENT_TONES.some(t => t[1] === state.settings.accent)) { state.settings.accent = OLD_ACCENTS[state.settings.accent] || DEFAULT_SETTINGS.accent; if (settings) await saveSettings(); }
   if (draft) state.draftPhoto = await db.get('photos', 'draft') || null;
   state.hasQr = (await db.keys('photos')).includes('payqr');
   if (!state.people.find(p => p.id === ME)) {
@@ -120,13 +136,13 @@ function newPerson(name, phone = '') {
 
 // ---------- theme ----------
 function applyTheme() {
-  const { theme, accent, style } = state.settings;
+  const { theme, accent } = state.settings;
   const root = document.documentElement;
   if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
-  root.dataset.style = style;
   root.dataset.pattern = state.settings.pattern === false ? 'off' : 'on';
-  root.style.setProperty('--accent', accent);
-  root.style.setProperty('--accent-2', LIVELY[accent] || `color-mix(in srgb, ${accent} 65%, #04140f)`);
+  const [, light, dark] = toneOf(accent);
+  root.style.setProperty('--accent-l', light);
+  root.style.setProperty('--accent-d', dark);
   const me = state.people.find(p => p.id === ME);
   if (me) me.color = accent; // your own avatar follows the accent colour
   // Status bar blends with the page background in both light and dark.
@@ -218,7 +234,7 @@ function backupDue() {
 }
 function backupBanner() {
   const s = state.settings;
-  return `<div class="banner warn"><strong>💾 Time for a backup</strong><br>${s.lastBackup ? `Last backup ${ago(s.lastBackup)} · ${s.changes} change${s.changes === 1 ? '' : 's'} since.` : `You haven't backed up your ${state.receipts.length} receipts yet.`} Your data only lives on this phone.
+  return `<div class="banner warn"><strong class="row" style="gap:6px">${icon('cloud', 'width=18 height=18')} Time for a backup</strong><br>${s.lastBackup ? `Last backup ${ago(s.lastBackup)} · ${s.changes} change${s.changes === 1 ? '' : 's'} since.` : `You haven't backed up your ${state.receipts.length} receipts yet.`} Your data only lives on this phone.
     <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="backup-later">Later</button><button class="btn sm" data-act="backup">Back up now</button></div></div>`;
 }
 
@@ -243,7 +259,7 @@ function homePage() {
     <div class="card flush">
       <h2>Balances</h2>
       ${rows.length ? `<div class="list">${rows.map(({ f, b }) => `<a href="#/f/${f.id}">${avatar(f.id)}<div class="grow"><div class="ellipsis">${esc(f.name)}</div><div class="small muted">${Object.values(b)[0] > 0 ? 'owes you' : 'you owe'}</div></div><div class="amt num ${Object.values(b)[0] > 0 ? 'good' : 'bad'}">${Object.entries(b).map(([c, v]) => fmt(Math.abs(v), c)).join('<br>')}</div></a>`).join('')}</div>`
-        : `<div class="empty">All settled up. 🎉</div>`}
+        : `<div class="empty">All settled up.</div>`}
     </div>
     ${between.length ? `<div class="card flush"><h2>Between friends</h2><div class="list">${between.map(([k, v]) => {
       const [a, b, cur] = k.split('|'); const [from, to] = v > 0 ? [a, b] : [b, a];
@@ -437,7 +453,7 @@ function editorPage() {
          ${!totOk ? `<div style="margin-top:8px"><button class="btn sm" data-act="fix-diff">Add the ${fmt(S.toCents(d.scan.total) - total, cur, true)} difference as an adjustment</button></div>` : ''}</div>`;
   }
 
-  const chip = (pid, on, act, extra = '') => `<button class="chip ${on ? 'on' : ''}" style="--c:${person(pid).color}" data-act="${act}" data-pid="${pid}" ${extra}>${avatar(pid)}${esc(pname(pid))}</button>`;
+  const chip = (pid, on, act, extra = '') => `<button class="chip ${on ? 'on' : ''}" style="${cvars(pid)}" data-act="${act}" data-pid="${pid}" ${extra}>${avatar(pid)}${esc(pname(pid))}</button>`;
 
   const paint = state.assignMode;
   if (paint && !parts.includes(state.brush)) state.brush = parts.find(p => p !== ME) || parts[0];
@@ -454,7 +470,7 @@ function editorPage() {
       const mine = it.shares[state.brush] > 0;
       const unitMode = it.byUnit && it.qty > 1;
       const who = takers.map(pid => `<span class="row" style="gap:3px">${avatar(pid, 'sm')}${unitMode ? `<span class="small muted">×${it.shares[pid]}</span>` : ''}</span>`).join('');
-      return `<div class="item paint ${mine ? 'mine' : ''} ${un ? 'unassigned' : ''}" data-act="paint" data-item="${it.id}" style="--c:${person(state.brush).color}">
+      return `<div class="item paint ${mine ? 'mine' : ''} ${un ? 'unassigned' : ''}" data-act="paint" data-item="${it.id}" style="${cvars(state.brush)}">
         <div class="head"><span class="name">${esc(it.name)}${qtyLine(it, cur)}</span><span class="num">${fmt(S.toCents(it.amount), cur)}</span></div>
         <div class="row" style="margin-top:8px;gap:6px;min-height:28px">${who || '<span class="small bad">Not assigned yet</span>'}${unitMode ? `<span class="small muted" style="margin-left:4px">${Object.values(it.shares).reduce((a, n) => a + n, 0)} of ${it.qty}</span>` : ''}${mine ? '<span class="paint-tick" aria-label="Selected">✓</span>' : ''}</div>
       </div>`;
@@ -582,7 +598,7 @@ function peopleSheet(onDone) {
   const d = state.draft;
   const draw = () => `<h3>Who was there?</h3>
     ${state.groups.length ? `<div class="small muted" style="margin-bottom:6px">Add a group</div><div class="chips" style="margin-bottom:12px">${state.groups.map(g => `<button class="chip plain" data-g="${g.id}">${icon('group', 'width=16 height=16')} ${esc(g.name)}</button>`).join('')}</div>` : ''}
-    <div class="chips">${[ME, ...friends().map(f => f.id)].map(pid => `<button class="chip ${d.participants.includes(pid) ? 'on' : ''}" style="--c:${person(pid).color}" data-p="${pid}">${avatar(pid)}${esc(pname(pid))}</button>`).join('')}</div>
+    <div class="chips">${[ME, ...friends().map(f => f.id)].map(pid => `<button class="chip ${d.participants.includes(pid) ? 'on' : ''}" style="${cvars(pid)}" data-p="${pid}">${avatar(pid)}${esc(pname(pid))}</button>`).join('')}</div>
     <div class="row" style="margin-top:14px"><input type="text" id="nf" placeholder="New friend's name" class="grow"><button class="btn" id="nfb">Add</button></div>
     <button class="btn primary block" style="margin-top:14px" id="done">Done</button>`;
   const dlg = sheet(draw(), { onClose: () => { saveDraft(); onDone?.(); } });
@@ -763,7 +779,7 @@ function friendPage(id) {
     : `<div class="big-amount">Settled up</div><div class="muted">Nothing owed either way.</div>`;
   const evHtml = ev.map(e => e.type === 'receipt'
     ? `<a href="#/r/${e.receipt.id}"><div class="grow"><div class="ellipsis">${esc(e.receipt.merchant)}</div><div class="small muted">${fmtDate(e.date)} · ${e.cents > 0 ? `${esc(f.name)}'s share` : 'your share'}</div></div><div class="amt num ${e.cents > 0 ? 'good' : 'bad'}">${fmt(e.cents, e.currency, true)}</div></a>`
-    : `<li data-act="payment-menu" data-id="${e.payment.id}" style="cursor:pointer"><div class="grow"><div>💸 ${e.cents < 0 ? `${esc(f.name)} paid you` : `You paid ${esc(f.name)}`}</div><div class="small muted">${fmtDate(e.date)}${e.payment.note ? ' · ' + esc(e.payment.note) : ''}</div></div><div class="amt num">${fmt(e.cents, e.currency, true)}</div></li>`).join('');
+    : `<li data-act="payment-menu" data-id="${e.payment.id}" style="cursor:pointer"><div class="grow"><div><span class="ic">${icon('cash', 'width=18 height=18')}</span>${e.cents < 0 ? `${esc(f.name)} paid you` : `You paid ${esc(f.name)}`}</div><div class="small muted">${fmtDate(e.date)}${e.payment.note ? ' · ' + esc(e.payment.note) : ''}</div></div><div class="amt num">${fmt(e.cents, e.currency, true)}</div></li>`).join('');
   const owesMe = curs.some(c => bal[c] > 0);
   const html = `
     <div class="card"><div class="row" style="margin-bottom:10px">${avatar(id)}<div class="grow"><strong>${esc(f.name)}</strong>${f.phone ? `<div class="small muted">${esc(f.phone)}</div>` : ''}</div></div>${balHtml}</div>
@@ -845,7 +861,7 @@ function groupSheet(g, onCreated) {
   const dlg = sheet(`<h3>${g ? 'Edit group' : 'New group'}</h3>
     <label class="field"><span>Name</span><input type="text" id="gn" value="${esc(g?.name || '')}" placeholder="e.g. Housemates"></label>
     <div class="small muted" style="margin:12px 0 6px">Members</div>
-    <div class="chips">${[ME, ...friends().map(f => f.id)].map(pid => `<button class="chip ${sel.has(pid) ? 'on' : ''}" style="--c:${person(pid).color}" data-p="${pid}">${avatar(pid)}${esc(pname(pid))}</button>`).join('')}</div>
+    <div class="chips">${[ME, ...friends().map(f => f.id)].map(pid => `<button class="chip ${sel.has(pid) ? 'on' : ''}" style="${cvars(pid)}" data-p="${pid}">${avatar(pid)}${esc(pname(pid))}</button>`).join('')}</div>
     ${friends().length ? '' : '<p class="small muted">Add friends first on the Friends tab.</p>'}
     <div class="btns" style="margin-top:14px">${g ? '<button class="btn danger" id="gd">Delete</button>' : ''}<button class="btn primary" id="gs">Save</button></div>`);
   dlg.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const p = b.dataset.p; sel.has(p) ? sel.delete(p) : sel.add(p); b.classList.toggle('on', sel.has(p)); });
@@ -945,8 +961,10 @@ function screenSize() {
 }
 async function makeImages({ title, subtitle, big, bigNote, sections, footer }) {
   let W = PAGE_W; const P = 64, accent = state.settings.accent;
-  const accent2 = state.settings.style === 'lively' && LIVELY[accent] ? LIVELY[accent] : accent;
-  const F = (w, px) => `${w} ${px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  const accent2 = accent;
+  await imageFonts();
+  const F = (w, px) => `${w} ${px}px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  const FT = px => `400 ${px}px Calistoga, Georgia, serif`;
   const ink = '#1b1f1d', ink2 = '#5d6661', line = '#e3e6e2';
   const mc = document.createElement('canvas').getContext('2d');
   const fitWith = (ctx, text, max) => { text = String(text); if (ctx.measureText(text).width <= max) return text; while (text.length > 1 && ctx.measureText(text + '…').width > max) text = text.slice(0, -1); return text + '…'; };
@@ -957,9 +975,9 @@ async function makeImages({ title, subtitle, big, bigNote, sections, footer }) {
     const grad = ctx.createLinearGradient(0, t, W, t + 340); grad.addColorStop(0, accent); grad.addColorStop(1, accent2);
     ctx.fillStyle = grad; ctx.fillRect(0, t, W, bigH);
     ctx.fillStyle = '#fff';
-    ctx.font = F(700, 54); ctx.fillText(fitWith(ctx, title, W - 2 * P), P, t + 96);
+    ctx.font = FT(54); ctx.fillText(fitWith(ctx, title, W - 2 * P), P, t + 96);
     ctx.globalAlpha = 0.9; ctx.font = F(500, 32); ctx.fillText(fitWith(ctx, subtitle, W - 2 * P), P, t + 146); ctx.globalAlpha = 1;
-    ctx.font = F(800, 80); ctx.fillText(big, P, t + 250);
+    ctx.font = FT(80); ctx.fillText(big, P, t + 250);
     if (bigNote) { ctx.globalAlpha = 0.9; ctx.font = F(500, 32); ctx.fillText(fitWith(ctx, bigNote, W - 2 * P), P, t + 305); ctx.globalAlpha = 1; }
   } };
   const headerSmall = (page, pages) => ({ h: 140, draw(ctx, t) {
@@ -968,7 +986,7 @@ async function makeImages({ title, subtitle, big, bigNote, sections, footer }) {
     ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
     const tail = `  ·  continued ${page}/${pages}`;
     ctx.font = F(500, 28); const tw = ctx.measureText(tail).width;
-    ctx.font = F(700, 40); const tt = fitWith(ctx, title, W - 2 * P - tw); ctx.fillText(tt, P, t + 74);
+    ctx.font = FT(40); const tt = fitWith(ctx, title, W - 2 * P - tw); ctx.fillText(tt, P, t + 74);
     const ttw = ctx.measureText(tt).width;
     ctx.font = F(500, 28); ctx.globalAlpha = 0.9; ctx.fillText(tail, P + ttw, t + 74); ctx.globalAlpha = 1;
   } });
@@ -1049,20 +1067,26 @@ async function makeImages({ title, subtitle, big, bigNote, sections, footer }) {
   }));
 }
 
+// Make sure the app fonts are ready before drawing them on a canvas.
+async function imageFonts() {
+  try { await Promise.all(['400 54px Calistoga', '400 30px Inter', '700 30px Inter'].map(f => document.fonts?.load?.(f))); } catch {}
+}
 // Separate "Scan to pay" image with your payment QR (and the amount when it's for one person).
 async function makeQrPage({ amount, who } = {}) {
   const blob = await db.get('photos', 'payqr');
   if (!blob) return null;
   const qr = await createImageBitmap(blob);
   const W = 1080, H = 1350, P = 64, accent = state.settings.accent;
-  const accent2 = state.settings.style === 'lively' && LIVELY[accent] ? LIVELY[accent] : accent;
-  const F = (w, px) => `${w} ${px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  const accent2 = accent;
+  await imageFonts();
+  const F = (w, px) => `${w} ${px}px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  const FT = px => `400 ${px}px Calistoga, Georgia, serif`;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   const grad = ctx.createLinearGradient(0, 0, W, 240); grad.addColorStop(0, accent); grad.addColorStop(1, accent2);
   ctx.fillStyle = grad; ctx.fillRect(0, 0, W, 220);
-  ctx.fillStyle = '#fff'; ctx.font = F(800, 60); ctx.fillText('Scan to pay', P, 108);
+  ctx.fillStyle = '#fff'; ctx.font = FT(60); ctx.fillText('Scan to pay', P, 108);
   ctx.globalAlpha = .9; ctx.font = F(500, 34); ctx.fillText(`Pay ${imgName(ME)}`, P, 162); ctx.globalAlpha = 1;
   // QR, as large as fits, centred
   const box = amount ? 700 : 800, top = 270;
@@ -1074,7 +1098,7 @@ async function makeQrPage({ amount, who } = {}) {
   ctx.textAlign = 'center';
   if (amount) {
     ctx.fillStyle = '#5d6661'; ctx.font = F(500, 30); ctx.fillText(who ? `${who} · amount to pay` : 'Amount to pay', W / 2, y); y += 70;
-    ctx.fillStyle = '#1b1f1d'; ctx.font = F(800, 64); ctx.fillText(amount, W / 2, y); y += 60;
+    ctx.fillStyle = '#1b1f1d'; ctx.font = FT(64); ctx.fillText(amount, W / 2, y); y += 60;
   }
   if (state.settings.qrLabel) { ctx.fillStyle = '#5d6661'; ctx.font = F(600, 32); ctx.fillText(state.settings.qrLabel, W / 2, Math.min(y + 10, H - 90)); }
   ctx.fillStyle = accent; ctx.font = F(650, 26); ctx.fillText('Split Receipts', W / 2, H - 40);
@@ -1318,10 +1342,12 @@ function settingsPage(section) {
 ` },
     look: { title: 'Appearance', html: `    <div class="card stack">
       <h2>Appearance</h2>
-      <div class="seg">${[['lively', 'Lively'], ['classic', 'Classic']].map(([v, l]) => `<button class="${s.style === v ? 'on' : ''}" data-act="style" data-v="${v}">${l}</button>`).join('')}</div>
-      ${s.style === 'lively' ? `<label class="row small"><input type="checkbox" data-act="pattern" ${s.pattern !== false ? 'checked' : ''} style="width:20px;height:20px;min-height:0"> Background pattern</label>` : ''}
-      <div class="seg">${['auto', 'light', 'dark'].map(t => `<button class="${s.theme === t ? 'on' : ''}" data-act="theme" data-v="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
-      <div class="swatches">${(STYLES[s.style] || ACCENTS).map(c => `<button class="swatch ${c === s.accent ? 'on' : ''}" style="background:${c}" data-act="accent" data-v="${c}" aria-label="Accent colour"></button>`).join('')}</div>
+      <div class="small muted" style="font-weight:600">Theme</div>
+      <div class="seg">${['auto', 'light', 'dark'].map(t => `<button class="${s.theme === t ? 'on' : ''}" data-act="theme" data-v="${t}" aria-pressed="${s.theme === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+      <div class="small muted" style="font-weight:600">Accent colour · <span style="color:var(--ink)">${toneOf(s.accent)[0]}</span></div>
+      <div class="swatches">${ACCENT_TONES.map(([n, l, dk]) => `<button class="swatch ${l === s.accent ? 'on' : ''}" style="background:linear-gradient(135deg, ${l} 50%, ${dk} 50%)" data-act="accent" data-v="${l}" aria-label="${n}" aria-pressed="${l === s.accent}" title="${n}"></button>`).join('')}</div>
+      <p class="small muted" style="margin:0">Each swatch shows its light-mode and dark-mode tone.</p>
+      <label class="row small" style="min-height:44px"><input type="checkbox" data-act="pattern" ${s.pattern !== false ? 'checked' : ''} style="width:20px;height:20px;min-height:0"> Subtle background pattern</label>
     </div>
 ` },
     data: { title: 'Backup & export', html: `    <div class="card stack">
@@ -1519,7 +1545,6 @@ const actions = {
     el.disabled = false; el.textContent = 'Test';
   },
   'theme': async el => { state.settings.theme = el.dataset.v; await saveSettings(); applyTheme(); rerender(); },
-  'style': async el => { state.settings.style = el.dataset.v; state.settings.accent = STYLES[el.dataset.v][0]; await saveSettings(); applyTheme(); rerender(); },
   'pattern': async el => { state.settings.pattern = !(state.settings.pattern !== false); await saveSettings(); applyTheme(); rerender(); },
   'accent': async el => { state.settings.accent = el.dataset.v; await saveSettings(); applyTheme(); rerender(); },
   'export-csv': el => exportCSV(el.dataset.kind),
