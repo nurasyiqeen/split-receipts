@@ -3,7 +3,7 @@ import { scanWithFallback, checkReceipt, DEFAULT_MODEL } from './scan.js';
 import * as S from './split.js';
 
 const ME = 'me';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const PERSON_COLORS = ['#ec5f93', '#7c5ce0', '#2f9fd8', '#f59a3c', '#22a699', '#d6457a', '#5b6fd6', '#f2705a', '#4fae5a', '#a855c7', '#1fb3c4', '#d19a1a'];
 const ACCENTS = ['#0f9d76', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#475569'];
 // Lively style: accent + a second colour for gradients.
@@ -70,6 +70,7 @@ const ICONS = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1.1"/><circle cx="10.5" cy="7" r="1.1"/><circle cx="15" cy="7.5" r="1.1"/>',
   cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 18z"/><path d="M12 15V10M9.8 12L12 9.8 14.2 12"/>',
@@ -163,8 +164,9 @@ const fmtMulti = (obj, signed) => Object.entries(obj).filter(([, v]) => v).map((
 function sheet(html, { onClose } = {}) {
   const d = document.createElement('dialog');
   d.className = 'sheet';
-  d.innerHTML = `<div class="inner">${html}</div>`;
+  d.innerHTML = `<button class="icon-btn sheet-x" aria-label="Close">${icon('x')}</button><div class="inner">${html}</div>`;
   document.body.append(d);
+  d.querySelector('.sheet-x').onclick = () => d.close();
   d.addEventListener('click', e => { if (e.target === d) d.close(); });
   d.addEventListener('close', () => { d.remove(); onClose?.(); });
   d.showModal();
@@ -197,7 +199,7 @@ function render() {
       const page = fn(...m.slice(1));
       if (!page) return;
       current = page;
-      $('#top').innerHTML = `${page.back ? `<a class="icon-btn" href="${page.back}" aria-label="Back">${icon('back')}</a>` : ''}<h1>${esc(page.title)}</h1>${page.actions || ''}${page.sub ? `<div class="sub">${page.sub}</div>` : ''}`;
+      $('#top').innerHTML = `${page.back ? `<button class="icon-btn" data-act="nav-back" data-href="${page.back}" aria-label="Back">${icon('back')}</button>` : ''}<h1>${esc(page.title)}</h1>${page.actions || ''}${page.sub ? `<div class="sub">${page.sub}</div>` : ''}`;
       $('#app').innerHTML = page.html;
       document.title = page.title === 'Split Receipts' ? page.title : `${page.title} · Split Receipts`;
       if (page.bottom) { $('#tabs').innerHTML = page.bottom; $('#tabs').classList.add('bar'); }
@@ -211,6 +213,27 @@ function render() {
 }
 function rerender() { const y = scrollY; render(); scrollTo(0, y); }
 function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+// Replace the current history entry (for redirects and after save/delete), so Back never lands on a dead page.
+let replacing = false;
+function backTo(hash) { if (navStack.length > 1 && navStack[navStack.length - 2] === hash) history.back(); else goReplace(hash); }
+function goReplace(hash) { if (location.hash === hash) { render(); return; } replacing = true; location.replace(hash); }
+// In-app history, so the back arrow really goes back and lists keep their scroll position.
+const navStack = [location.hash || '#/'];
+const scrollMem = {};
+let lastHash = location.hash || '#/';
+function onHashChange() {
+  const h = location.hash || '#/';
+  scrollMem[lastHash] = scrollY;
+  let back = false;
+  if (replacing) { navStack[navStack.length - 1] = h; replacing = false; }
+  else if (navStack.length > 1 && navStack[navStack.length - 2] === h) { navStack.pop(); back = true; }
+  else navStack.push(h);
+  lastHash = h;
+  if (h !== '#/new') state.scanError = null;
+  render();
+  scrollTo(0, back ? (scrollMem[h] || 0) : 0);
+  $('#app').focus({ preventScroll: true }); // screen readers start at the new page
+}
 function renderTabs(tab) {
   const t = (key, href, label, ic) => `<a href="${href}" class="${tab === key ? 'on' : ''}">${icon(ic)}<span>${label}</span></a>`;
   $('#tabs').innerHTML = t('home', '#/', 'Home', 'home') + t('receipts', '#/receipts', 'Receipts', 'receipt') +
@@ -250,12 +273,12 @@ function homePage() {
   const due = backupDue();
 
   const html = `
-    ${due ? backupBanner() : ''}
-    ${noKey ? `<div class="banner warn">To scan receipts, add a free Gemini API key in <a href="#/settings/scan">Settings</a>. You can still type receipts in by hand.</div>` : ''}
     <div class="hero">
       <div class="card"><div class="muted small">Owed to you</div><div class="big-amount num good" style="font-size:24px">${fmtMulti(owed)}</div></div>
       <div class="card"><div class="muted small">You owe</div><div class="big-amount num ${Object.keys(owe).length ? 'bad' : ''}" style="font-size:24px">${fmtMulti(owe)}</div></div>
     </div>
+    ${due ? backupBanner() : ''}
+    ${noKey ? `<div class="banner warn">To scan receipts, add a free Gemini API key in <a href="#/settings/scan">Settings</a>. You can still type receipts in by hand.</div>` : ''}
     <div class="card flush">
       <h2>Balances</h2>
       ${rows.length ? `<div class="list">${rows.map(({ f, b }) => `<a href="#/f/${f.id}">${avatar(f.id)}<div class="grow"><div class="ellipsis">${esc(f.name)}</div><div class="small muted">${Object.values(b)[0] > 0 ? 'owes you' : 'you owe'}</div></div><div class="amt num ${Object.values(b)[0] > 0 ? 'good' : 'bad'}">${Object.entries(b).map(([c, v]) => fmt(Math.abs(v), c)).join('<br>')}</div></a>`).join('')}</div>`
@@ -426,17 +449,17 @@ function startDraft(data, withPhoto) {
 // ----- editor -----
 function editExisting(id) {
   const r = state.receipts.find(x => x.id === id);
-  if (!r) { go('#/receipts'); return null; }
+  if (!r) { goReplace('#/receipts'); return null; }
   state.draft = { ...clone(r), isNew: false };
   state.draftPhoto = null;
   saveDraft();
-  go('#/edit');
+  goReplace('#/edit');
   return null;
 }
 
 function editorPage() {
   const d = state.draft;
-  if (!d) { setTimeout(() => go('#/new')); return null; }
+  if (!d) { setTimeout(() => goReplace('#/new')); return null; }
   const split = S.splitReceipt(d);
   const itemSum = S.itemsTotal(d);
   const total = S.receiptTotal(d);
@@ -648,20 +671,20 @@ async function saveReceipt() {
   await putRecord('receipts', rec);
   await clearDraft();
   toast('Saved');
-  go(`#/r/${rec.id}`);
+  backTo(`#/r/${rec.id}`);
 }
 
 // ----- receipt view -----
 function receiptPage(id) {
   const r = state.receipts.find(x => x.id === id);
-  if (!r) { setTimeout(() => go('#/receipts')); return null; }
+  if (!r) { setTimeout(() => goReplace('#/receipts')); return null; }
   const split = S.splitReceipt(r);
   const cur = r.currency;
   const group = state.groups.find(g => g.id === r.groupId);
   const people = r.participants.map(pid => {
     const p = split.people[pid] || { items: 0, extra: 0, total: 0, lines: [] };
     const phone = person(pid).phone;
-    return `<div class="person-sum"><details><summary class="row">${avatar(pid)}<div class="grow"><div>${esc(pname(pid))}</div><div class="small muted">${pid === r.payerId ? 'paid the bill' : pid === ME ? `you owe ${esc(pname(r.payerId))}` : `owes ${r.payerId === ME ? 'you' : esc(pname(r.payerId))}`}</div></div><div class="amt num">${fmt(p.total, cur)}</div></summary>
+    return `<div class="person-sum"><details><summary class="row">${avatar(pid)}<div class="grow"><div>${esc(pname(pid))}</div><div class="small muted">${pid === r.payerId ? 'paid the bill' : !p.total ? 'nothing to pay' : pid === ME ? `you owe ${esc(pname(r.payerId))}` : `owes ${r.payerId === ME ? 'you' : esc(pname(r.payerId))}`}</div></div><div class="amt num">${fmt(p.total, cur)}</div></summary>
       <div class="lines">${p.lines.map(l => `<div class="sumline"><span>${esc(l.name)}${l.units ? ` ×${l.units}` : l.sharedWith > 1 ? ` (1/${l.sharedWith})` : ''}</span><span class="num">${fmt(l.amount, cur)}</span></div>`).join('')}
       ${p.extra ? `<div class="sumline"><span>Tax, charges & discounts</span><span class="num">${fmt(p.extra, cur)}</span></div>` : ''}
       ${pid !== ME ? `<button class="btn sm" style="margin-top:6px" data-act="share-person" data-id="${r.id}" data-pid="${pid}">${icon('share', 'width=16 height=16')} Send ${esc(pname(pid))} their share</button>` : ''}<button class="btn sm" style="margin-top:6px" data-act="image-person" data-id="${r.id}" data-pid="${pid}">${icon('gallery', 'width=16 height=16')} Image</button></div></details></div>`;
@@ -678,13 +701,14 @@ function receiptPage(id) {
           : `<span class="grow small muted">Not in a group</span><button class="btn sm" data-act="receipt-new-group" data-id="${r.id}">Add to a group</button>`}
       </div>
     </div>
+    <div class="btns"><button class="btn primary" data-act="image-receipt" data-id="${r.id}">${icon('gallery', 'width=20 height=20')} Share image</button><button class="btn tonal" data-act="share-receipt" data-id="${r.id}">${icon('share', 'width=20 height=20')} WhatsApp text</button></div>
     <div class="card flush"><h2>Who owes what</h2>${people}</div>
-    ${r.hasPhoto ? `<div class="card" style="padding:8px"><img class="thumb" id="rimg" alt="Receipt photo" data-act="zoom-photo"></div>` : ''}
     <div class="card flush"><h2>Items · Qty ${totalQty(r)}</h2><div class="list">${r.items.map(it => `<li><div class="grow"><div>${esc(it.name)}${qtyLine(it, cur)}</div><div class="small muted">${Object.entries(it.shares).filter(([, n]) => n > 0).map(([pid, n]) => esc(pname(pid)) + (it.byUnit && it.qty > 1 ? ` ×${n}` : '')).join(', ')}</div></div><div class="num">${fmt(S.toCents(it.amount), cur)}</div></li>`).join('')}
       ${r.adjustments.map(a => `<li class="small muted"><div class="grow">${esc(a.label)}</div><div class="num">${fmt(S.toCents(a.amount), cur)}</div></li>`).join('')}</div></div>
-    <div class="btns"><button class="btn tonal" data-act="share-receipt" data-id="${r.id}">${icon('share', 'width=20 height=20')} WhatsApp text</button><button class="btn primary" data-act="image-receipt" data-id="${r.id}">${icon('gallery', 'width=20 height=20')} Image</button></div>
-    <div class="btns" style="margin-top:8px"><a class="btn" href="#/r/${r.id}/edit">${icon('edit', 'width=20 height=20')} Edit</a><button class="btn danger" data-act="delete-receipt" data-id="${r.id}">${icon('trash', 'width=20 height=20')} Delete</button></div>`;
-  return { title: r.merchant || 'Receipt', back: '#/receipts', tab: 'receipts', html, after: () => setPhoto('#rimg', r.id) };
+    ${r.hasPhoto ? `<div class="card" style="padding:8px"><img class="thumb" id="rimg" alt="Receipt photo" data-act="zoom-photo"></div>` : ''}
+    <div class="danger-area"><button class="btn block ghost danger" data-act="delete-receipt" data-id="${r.id}">${icon('trash', 'width=20 height=20')} Delete receipt</button></div>`;
+  return { title: r.merchant || 'Receipt', back: '#/receipts', tab: 'receipts', html, after: () => setPhoto('#rimg', r.id),
+    actions: `<a class="icon-btn" href="#/r/${r.id}/edit" aria-label="Edit receipt">${icon('edit')}</a>` };
 }
 
 function receiptShareText(r) {
@@ -734,9 +758,9 @@ function friendsPage() {
     return `<a href="#/f/${f.id}">${avatar(f.id)}<div class="grow"><div class="ellipsis">${esc(f.name)}</div><div class="small muted">${v > 0 ? 'owes you' : v < 0 ? 'you owe' : 'settled up'}</div></div><div class="amt num ${v > 0 ? 'good' : v < 0 ? 'bad' : 'muted'}">${Object.keys(b).length ? Object.entries(b).map(([c, x]) => fmt(Math.abs(x), c)).join('<br>') : ''}</div></a>`; };
   const html = `
     <div class="card flush">${list.length ? `<div class="list">${list.map(row).join('')}</div>` : '<div class="empty">No friends yet. Add them here or while splitting a receipt.</div>'}</div>
-    <div class="btns"><button class="btn primary" data-act="new-friend">${icon('plus', 'width=20 height=20')} Add friend</button><a class="btn tonal" href="#/groups">${icon('group', 'width=20 height=20')} Groups</a></div>
+    <button class="btn primary block" data-act="new-friend">${icon('plus', 'width=20 height=20')} Add friend</button>
     ${archived.length ? `<div class="card flush" style="margin-top:16px"><h2>Archived</h2><div class="list">${archived.map(row).join('')}</div></div>` : ''}`;
-  return { title: 'Friends', tab: 'friends', html };
+  return { title: 'Friends', tab: 'friends', html, sub: peopleSwitch('friends') };
 }
 
 function friendSheet(f) {
@@ -763,15 +787,16 @@ function friendSheet(f) {
     if (await confirmSheet(`Delete ${f.name}?`, 'They are not on any receipt or payment.')) {
       await delRecord('people', f.id);
       for (const g of state.groups.filter(g => g.members.includes(f.id))) await putRecord('groups', { ...g, members: g.members.filter(m => m !== f.id) });
-      go('#/friends');
+      goReplace('#/friends');
     }
   });
 }
+const peopleSwitch = on => `<div class="seg" role="tablist" aria-label="Friends or groups"><a role="tab" aria-selected="${on === 'friends'}" class="${on === 'friends' ? 'on' : ''}" href="#/friends">Friends · ${friends().length}</a><a role="tab" aria-selected="${on === 'groups'}" class="${on === 'groups' ? 'on' : ''}" href="#/groups">Groups · ${state.groups.length}</a></div>`;
 const isReferenced = id => state.receipts.some(r => r.participants.includes(id) || r.payerId === id) || state.payments.some(p => p.from === id || p.to === id);
 
 function friendPage(id) {
   const f = state.people.find(p => p.id === id && p.id !== ME);
-  if (!f) { setTimeout(() => go('#/friends')); return null; }
+  if (!f) { setTimeout(() => goReplace('#/friends')); return null; }
   const bal = S.balanceWith(balances(), ME, id);
   const ev = S.ledger(state.receipts, state.payments, ME, id).reverse();
   const curs = Object.keys(bal);
@@ -854,7 +879,7 @@ function groupsPage() {
     <div class="card flush">${state.groups.length ? `<div class="list">${state.groups.map(g => `<a href="#/g/${g.id}"><span class="avatar" style="background:var(--surface-2);color:var(--ink-2)">${icon('group', 'width=20 height=20')}</span><div class="grow"><div>${esc(g.name)}</div><div class="small muted ellipsis">${g.members.map(pname).join(', ')}</div></div></a>`).join('')}</div>`
       : '<div class="empty">Groups let you add everyone at once, e.g. “Housemates” or “Penang trip”.</div>'}</div>
     <button class="btn primary block" data-act="new-group">${icon('plus', 'width=20 height=20')} New group</button>`;
-  return { title: 'Groups', back: '#/friends', tab: 'friends', html };
+  return { title: 'Friends', tab: 'friends', html, sub: peopleSwitch('groups') };
 }
 function groupSheet(g, onCreated) {
   const sel = new Set(g?.members || [ME]);
@@ -877,13 +902,13 @@ function groupSheet(g, onCreated) {
     if (await confirmSheet(`Delete “${g.name}”?`, 'Receipts in this group are kept.')) {
       await delRecord('groups', g.id);
       for (const r of state.receipts.filter(r => r.groupId === g.id)) await putRecord('receipts', { ...r, groupId: '' });
-      go('#/groups');
+      goReplace('#/groups');
     }
   });
 }
 function groupPage(id) {
   const g = state.groups.find(x => x.id === id);
-  if (!g) { setTimeout(() => go('#/groups')); return null; }
+  if (!g) { setTimeout(() => goReplace('#/groups')); return null; }
   const rs = state.receipts.filter(r => r.groupId === id).sort(byDateDesc);
   const spend = {};
   for (const r of rs) for (const [pid, p] of Object.entries(S.splitReceipt(r).people)) { spend[pid] ||= {}; spend[pid][r.currency] = (spend[pid][r.currency] || 0) + p.total; }
@@ -1356,7 +1381,11 @@ function settingsPage(section) {
       <div class="btns"><button class="btn sm" data-act="export-csv" data-kind="shares">CSV: who owes what</button><button class="btn sm" data-act="export-csv" data-kind="items">CSV: all items</button><button class="btn sm" data-act="export-csv" data-kind="ledger">CSV: debts & payments</button></div>
       <label class="row small"><input type="checkbox" id="withPhotos" checked style="width:auto;min-height:0"> Include receipt photos in backup</label>
       <div class="btns"><button class="btn sm tonal" data-act="backup">Back up now</button><label class="btn sm">Restore backup<input type="file" accept="application/json,.json,text/plain,.txt" data-restore hidden></label></div>
-      <button class="btn sm danger" data-act="erase">Erase all data</button>
+    </div>
+    <div class="card stack danger-zone">
+      <h2>Danger zone</h2>
+      <p class="small muted" style="margin:0">Deletes every receipt, friend, group, payment and photo on this phone. Back up first if unsure.</p>
+      <button class="btn sm danger" data-act="erase" style="align-self:flex-start">Erase all data</button>
     </div>
 ` },
   };
@@ -1373,7 +1402,6 @@ function settingsPage(section) {
       ${row('#/settings/scan', 'camera', 'Receipt scanning', s.apiKey ? `Key saved · ${esc(modelName)}` : 'Add a free Gemini key to scan', !s.apiKey)}
       ${row('#/settings/you', 'user', 'You & payment', `${s.myName ? esc(s.myName) : 'Name not set'} · ${state.hasQr ? 'payment QR added' : 'no payment QR'}`)}
       ${row('#/settings/look', 'palette', 'Appearance', `${s.style === 'classic' ? 'Classic' : 'Lively'} · ${s.theme[0].toUpperCase() + s.theme.slice(1)}`)}
-      ${row('#/groups', 'group', 'Groups', `${state.groups.length} group${state.groups.length === 1 ? '' : 's'}`)}
       ${row('#/settings/data', 'cloud', 'Backup & export', s.lastBackup ? `Last backup ${ago(s.lastBackup)}${s.changes ? ` · ${s.changes} change${s.changes === 1 ? '' : 's'} since` : ''}` : 'Not backed up yet', due)}
     </div></div>
     <p class="small muted" style="text-align:center">Split Receipts ${VERSION} · ${state.receipts.length} receipts · <span id="persist"></span></p>`;
@@ -1453,6 +1481,7 @@ async function restore(file) {
 
 // ---------- event handling ----------
 const actions = {
+  'nav-back': el => { if (navStack.length > 1) history.back(); else goReplace(el.dataset.href); },
   'manual': () => startDraft(null, false),
   'manual-photo': () => { state.scanError = null; startDraft(null, true); },
   'rescan': () => runScan(),
@@ -1463,7 +1492,7 @@ const actions = {
     const d = state.draft;
     if (d.isNew && d.items.length && !(await confirmSheet('Discard this receipt?', 'The scanned items will be lost.', 'Discard'))) return;
     const back = d.isNew ? '#/new' : `#/r/${d.id}`;
-    await clearDraft(); go(back);
+    await clearDraft(); backTo(back);
   },
   'toggle-share': el => { const it = itemOf(el); const pid = el.dataset.pid; if (it.shares[pid] > 0) delete it.shares[pid]; else it.shares[pid] = 1; changed(); },
   'share-all': el => { const it = itemOf(el); const all = state.draft.participants.every(p => it.shares[p] > 0); it.shares = all ? {} : Object.fromEntries(state.draft.participants.map(p => [p, 1])); changed(); },
@@ -1511,7 +1540,7 @@ const actions = {
     const r = state.receipts.find(x => x.id === el.dataset.id);
     if (!(await confirmSheet(`Delete ${r.merchant}?`, 'Balances will be recalculated without it.'))) return;
     await delRecord('receipts', r.id); await db.del('photos', r.id);
-    toast('Deleted'); go('#/receipts');
+    toast('Deleted'); goReplace('#/receipts');
   },
   'image-receipt': el => { const r = state.receipts.find(x => x.id === el.dataset.id); imageSheet(receiptImageSpec(r), `${slug(r.merchant)}-${r.date}.png`, `${r.merchant} · ${fmtDate(r.date)}`); },
   'image-person': el => { const r = state.receipts.find(x => x.id === el.dataset.id); imageSheet(personImageSpec(r, el.dataset.pid), `${slug(r.merchant)}-${slug(pname(el.dataset.pid))}.png`, personShareText(r, el.dataset.pid)); },
@@ -1632,7 +1661,7 @@ document.addEventListener('input', e => {
     return;
   }
   applyTheme();
-  window.addEventListener('hashchange', () => { if (location.hash !== '#/new') state.scanError = null; render(); });
+  window.addEventListener('hashchange', onHashChange);
   render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
