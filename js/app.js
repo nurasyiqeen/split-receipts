@@ -3,7 +3,7 @@ import { scanWithFallback, checkReceipt, DEFAULT_MODEL } from './scan.js';
 import * as S from './split.js';
 
 const ME = 'me';
-const VERSION = '1.7.1';
+const VERSION = '1.7.2';
 const PERSON_COLORS = ['#ec5f93', '#7c5ce0', '#2f9fd8', '#f59a3c', '#22a699', '#d6457a', '#5b6fd6', '#f2705a', '#4fae5a', '#a855c7', '#1fb3c4', '#d19a1a'];
 const ACCENTS = ['#0f9d76', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#475569'];
 // Lively style: accent + a second colour for gradients.
@@ -42,7 +42,9 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const sym = cur => SYMBOLS[cur] || cur;
-const fmt = (cents, cur = state.settings.currency, signed = false) => `${cents < 0 ? '−' : signed && cents > 0 ? '+' : ''}${sym(cur)} ${(Math.abs(cents) / 100).toFixed(2)}`;
+// Amounts with thousands separators, e.g. RM 1,234.56 (CSV exports and input boxes stay plain).
+const amountFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = (cents, cur = state.settings.currency, signed = false) => `${cents < 0 ? '−' : signed && cents > 0 ? '+' : ''}${sym(cur)} ${amountFmt.format(Math.abs(cents) / 100)}`;
 const fmtDate = iso => { if (!iso) return ''; const d = new Date(iso + 'T00:00:00'); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const parseAmount = v => { const n = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? 0 : Math.round(n * 100) / 100; };
 const person = id => state.people.find(p => p.id === id) || { id, name: 'Unknown', color: '#888' };
