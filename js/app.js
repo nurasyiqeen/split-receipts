@@ -3,7 +3,7 @@ import { scanWithFallback, checkReceipt, DEFAULT_MODEL } from './scan.js';
 import * as S from './split.js';
 
 const ME = 'me';
-const VERSION = '1.8.0';
+const VERSION = '1.8.1';
 const PERSON_COLORS = ['#ec5f93', '#7c5ce0', '#2f9fd8', '#f59a3c', '#22a699', '#d6457a', '#5b6fd6', '#f2705a', '#4fae5a', '#a855c7', '#1fb3c4', '#d19a1a'];
 const ACCENTS = ['#0f9d76', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#475569'];
 // Lively style: accent + a second colour for gradients.
@@ -1232,6 +1232,28 @@ function reportData(groupId, range, who) {
 }
 const shortDate = iso => { const d = new Date(iso + 'T00:00:00'); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 
+// Net out what each pair owes each other across the report's receipts: one payment per pair.
+// Pairs that involve a selected person are kept when only some people are shown.
+function suggestedPayments(groupId, range, who) {
+  const net = new Map(); // "a|b|cur" (a<b) -> cents a owes b (negative: b owes a)
+  const shown = new Set(); // pairs with at least one debt that appears in this report's breakdown
+  for (const p of reportData(groupId, range, null).pairs) {
+    const [a, b, sgn] = p.from < p.to ? [p.from, p.to, 1] : [p.to, p.from, -1];
+    const k = `${a}|${b}|${p.cur}`;
+    net.set(k, (net.get(k) || 0) + sgn * p.total);
+    if (!who || who.includes(p.from)) shown.add(k);
+  }
+  const out = [];
+  for (const [k, v] of net) {
+    const [a, b, cur] = k.split('|');
+    if (!shown.has(k)) continue;
+    out.push(v === 0 ? { a, b, cur, cents: 0 } : v > 0 ? { from: a, to: b, cur, cents: v } : { from: b, to: a, cur, cents: -v });
+  }
+  out.sort((x, y) => ((y.to || '') === ME) - ((x.to || '') === ME) || y.cents - x.cents);
+  return out;
+}
+const payLine = s => s.cents ? `${imgName(s.from)} pays ${imgName(s.to)}` : `${imgName(s.a)} & ${imgName(s.b)} are even`;
+
 function reportImageSpec(groupId, range, who) {
   const { receipts, pairs } = reportData(groupId, range, who);
   const g = state.groups.find(x => x.id === groupId);
@@ -1249,8 +1271,11 @@ function reportImageSpec(groupId, range, who) {
       heading: imgName(p.from), color: person(p.from).color, amount: fmt(p.total, p.cur),
       note: pairs.every(x => x.to === ME) ? '' : `owes ${imgName(p.to)}`,
       lines: p.lines.map(l => [`${shortDate(l.date)} · ${l.merchant}`, fmt(l.cents, p.cur)]),
-    })) : [{ heading: '', lines: [] }],
-    footer: 'Each amount is that person’s share of the receipt, incl. tax & charges.',
+    })).concat((() => {
+      const sp = suggestedPayments(groupId, range, who);
+      return sp.length ? [{ heading: 'Suggested payments', lines: sp.map(x => [payLine(x), x.cents ? fmt(x.cents, x.cur) : '—', true]) }] : [];
+    })()) : [{ heading: '', lines: [] }],
+    footer: 'Shares include tax & charges. Suggested payments net out mutual debts.',
     qr: (() => {
       const toMe = pairs.filter(p => p.to === ME);
       if (!toMe.length) return null;
@@ -1269,6 +1294,11 @@ function reportText(groupId, range, who) {
     lines.push(`*${imgName(p.from)}* owes ${imgName(p.to)}: *${fmt(p.total, p.cur)}*`);
     for (const l of p.lines) lines.push(`  • ${shortDate(l.date)} · ${l.merchant}: ${fmt(l.cents, p.cur)}`);
     lines.push('');
+  }
+  const sp = suggestedPayments(groupId, range, who);
+  if (sp.length) {
+    lines.push('💸 *Suggested payments*');
+    for (const x of sp) lines.push(x.cents ? `  • ${payLine(x)}: *${fmt(x.cents, x.cur)}*` : `  • ${payLine(x)}`);
   }
   return lines.join('\n').trim();
 }
