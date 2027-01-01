@@ -3,7 +3,7 @@ import { scanWithFallback, checkReceipt, DEFAULT_MODEL } from './scan.js';
 import * as S from './split.js';
 
 const ME = 'me';
-const VERSION = '1.8.1';
+const VERSION = '1.8.2';
 const PERSON_COLORS = ['#ec5f93', '#7c5ce0', '#2f9fd8', '#f59a3c', '#22a699', '#d6457a', '#5b6fd6', '#f2705a', '#4fae5a', '#a855c7', '#1fb3c4', '#d19a1a'];
 const ACCENTS = ['#0f9d76', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#475569'];
 // Lively style: accent + a second colour for gradients.
@@ -1048,11 +1048,14 @@ async function makeImages({ title, subtitle, big, bigNote, sections, footer }) {
     const note = cont ? `${s.note ? s.note + ' · ' : ''}continued` : s.note;
     if (note) { const nx = x + ctx.measureText(name).width + 14; ctx.font = F(500, 26); ctx.fillStyle = ink2; ctx.fillText(note, nx, t + 59); }
   } });
-  const lineBlock = (s, [l, r, strong]) => ({ h: 48, kind: 'line', sec: s, draw(ctx, t) {
-    ctx.fillStyle = strong ? ink : ink2;
-    ctx.font = F(strong ? 650 : 400, 30);
-    ctx.textAlign = 'right'; const rw = ctx.measureText(r).width; ctx.fillText(r, W - P, t + 34);
-    ctx.textAlign = 'left'; ctx.fillText(fitWith(ctx, l, W - 2 * P - rw - 110 - (s.color ? 76 : 0)), P + (s.color ? 76 : 0), t + 34);
+  // A line is [left, right, strong, kind]; kind 'sub' = small sub-header, 'indent' = line under a sub-header.
+  const lineBlock = (s, [l, r, strong, kind]) => ({ h: kind === 'sub' ? 62 : 48, kind: 'line', sec: s, draw(ctx, t) {
+    const x0 = P + (s.color ? 76 : 0) + (kind === 'indent' ? 36 : 0);
+    const base = t + (kind === 'sub' ? 48 : 34);
+    ctx.fillStyle = kind === 'indent' ? ink2 : strong || kind === 'sub' ? ink : ink2;
+    ctx.font = F(kind === 'sub' ? 700 : strong ? 650 : 400, 30);
+    ctx.textAlign = 'right'; const rw = r ? ctx.measureText(r).width : 0; if (r) ctx.fillText(r, W - P, base);
+    ctx.textAlign = 'left'; ctx.fillText(fitWith(ctx, l, W - P - x0 - rw - 40), x0, base);
   } });
   const divider = { h: 36, kind: 'divider', draw(ctx, t) { ctx.strokeStyle = line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P, t + 18); ctx.lineTo(W - P, t + 18); ctx.stroke(); } };
   const footerBlock = { h: footer ? 130 : 90, draw(ctx, t) {
@@ -1253,6 +1256,30 @@ function suggestedPayments(groupId, range, who) {
   return out;
 }
 const payLine = s => s.cents ? `${imgName(s.from)} pays ${imgName(s.to)}` : `${imgName(s.a)} & ${imgName(s.b)} are even`;
+// Suggested payments grouped by who pays: [{ payer, total: {cur: cents}, to: [...] }], then pairs that are even.
+function groupByPayer(sp) {
+  const byPayer = new Map();
+  for (const x of sp.filter(x => x.cents)) {
+    if (!byPayer.has(x.from)) byPayer.set(x.from, { payer: x.from, total: {}, to: [] });
+    const g = byPayer.get(x.from); g.to.push(x); g.total[x.cur] = (g.total[x.cur] || 0) + x.cents;
+  }
+  const groups = [...byPayer.values()].sort((a, b) => Object.values(b.total)[0] - Object.values(a.total)[0]);
+  groups.forEach(g => g.to.sort((a, b) => (b.to === ME) - (a.to === ME) || b.cents - a.cents));
+  return { groups, even: sp.filter(x => !x.cents) };
+}
+function suggestedLines(sp) {
+  const { groups, even } = groupByPayer(sp);
+  const lines = [];
+  for (const g of groups) {
+    lines.push([`${imgName(g.payer)} pays`, fmtMulti(g.total), true, 'sub']);
+    for (const x of g.to) lines.push([`→ ${imgName(x.to)}`, fmt(x.cents, x.cur), false, 'indent']);
+  }
+  if (even.length) {
+    lines.push(['Even', '', true, 'sub']);
+    for (const x of even) lines.push([`${imgName(x.a)} & ${imgName(x.b)}`, '—', false, 'indent']);
+  }
+  return lines;
+}
 
 function reportImageSpec(groupId, range, who) {
   const { receipts, pairs } = reportData(groupId, range, who);
@@ -1273,7 +1300,7 @@ function reportImageSpec(groupId, range, who) {
       lines: p.lines.map(l => [`${shortDate(l.date)} · ${l.merchant}`, fmt(l.cents, p.cur)]),
     })).concat((() => {
       const sp = suggestedPayments(groupId, range, who);
-      return sp.length ? [{ heading: 'Suggested payments', lines: sp.map(x => [payLine(x), x.cents ? fmt(x.cents, x.cur) : '—', true]) }] : [];
+      return sp.length ? [{ heading: 'Suggested payments', lines: suggestedLines(sp) }] : [];
     })()) : [{ heading: '', lines: [] }],
     footer: 'Shares include tax & charges. Suggested payments net out mutual debts.',
     qr: (() => {
@@ -1298,7 +1325,12 @@ function reportText(groupId, range, who) {
   const sp = suggestedPayments(groupId, range, who);
   if (sp.length) {
     lines.push('💸 *Suggested payments*');
-    for (const x of sp) lines.push(x.cents ? `  • ${payLine(x)}: *${fmt(x.cents, x.cur)}*` : `  • ${payLine(x)}`);
+    const { groups, even } = groupByPayer(sp);
+    for (const g of groups) {
+      lines.push(`*${imgName(g.payer)}* pays ${fmtMulti(g.total)}`);
+      for (const x of g.to) lines.push(`  → ${imgName(x.to)}: ${fmt(x.cents, x.cur)}`);
+    }
+    if (even.length) lines.push(`Even: ${even.map(x => `${imgName(x.a)} & ${imgName(x.b)}`).join(', ')}`);
   }
   return lines.join('\n').trim();
 }
